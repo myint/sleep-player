@@ -81,6 +81,11 @@ struct SleepPlayerApp: App {
                     openFilePicker()
                 }
                 .keyboardShortcut("o", modifiers: .command)
+
+                Button("Open YouTube URL...") {
+                    openURLPrompt()
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
             }
 
             CommandMenu("View") {
@@ -105,6 +110,36 @@ struct SleepPlayerApp: App {
                         NSWorkspace.shared.open(url)
                     }
                 }
+            }
+        }
+    }
+
+    private func openURLPrompt() {
+        // Defer presentation to avoid menu timing issues
+        DispatchQueue.main.async {
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+            field.placeholderString = "https://www.youtube.com/watch?v=..."
+
+            // Prefill with a YouTube link from the clipboard, if there is one
+            if let clipboard = NSPasteboard.general.string(forType: .string),
+               YouTubeExtractor.youTubeURL(from: clipboard) != nil {
+                field.stringValue = clipboard.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            let alert = NSAlert()
+            alert.messageText = "Open YouTube URL"
+            alert.informativeText = "Paste a link to a YouTube video."
+            alert.accessoryView = field
+            alert.addButton(withTitle: "Open")
+            alert.addButton(withTitle: "Cancel")
+            alert.window.initialFirstResponder = field
+
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+            if let url = YouTubeExtractor.youTubeURL(from: field.stringValue) {
+                self.mediaPlayerState.loadMedia(url: url)
+            } else {
+                self.mediaPlayerState.errorMessage = "That doesn't look like a YouTube video link."
             }
         }
     }

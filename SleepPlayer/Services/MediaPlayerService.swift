@@ -8,6 +8,9 @@ class MediaPlayerService {
     private var playerItemObserver: NSKeyValueObservation?
     private var rateObserver: NSKeyValueObservation?
     private var timeObserver: Any?
+    private var failedToEndObserver: NSObjectProtocol?
+    /// Status and failed-to-end notifications can both fire for one failure; report it once.
+    private var didReportFailure = false
     private var hasTriggeredEndFade = false
     private var timeUpdateCounter = 0
 
@@ -23,19 +26,30 @@ class MediaPlayerService {
         #endif
     }
 
-    func loadMedia(url: URL) {
+    /// - Parameters:
+    ///   - userAgent: HTTP User-Agent for remote streams (YouTube requires the one used to resolve the URL).
+    ///   - knownMediaType: Skip track detection (HLS assets don't expose tracks via AVAsset).
+    func loadMedia(url: URL, userAgent: String? = nil, knownMediaType: MediaType? = nil) {
         // Clean up existing player
         cleanup()
 
         hasTriggeredEndFade = false
 
-        let asset = AVAsset(url: url)
+        var options: [String: Any] = [:]
+        if let userAgent = userAgent {
+            options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": userAgent]
+        }
+        let asset = AVURLAsset(url: url, options: options)
         let playerItem = AVPlayerItem(asset: asset)
 
         player = AVPlayer(playerItem: playerItem)
 
         // Detect media type (audio vs video)
-        detectMediaType(asset: asset)
+        if let knownMediaType = knownMediaType {
+            state?.mediaType = knownMediaType
+        } else {
+            detectMediaType(asset: asset)
+        }
 
         // Observe player item status
         playerItemObserver = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
@@ -45,16 +59,24 @@ class MediaPlayerService {
             case .readyToPlay:
                 state.duration = item.duration.seconds
                 state.errorMessage = nil
+                DispatchQueue.main.async { state.playbackDidBecomeReady() }
                 // Now Playing Info will be set by play() method
             case .failed:
-                let errorMsg = item.error?.localizedDescription ?? "Failed to load media file"
-                state.errorMessage = errorMsg
-                state.playbackState = .stopped
+                let description = Self.failureDescription(item, error: item.error)
+                DispatchQueue.main.async { self.reportFailure(description) }
             case .unknown:
                 break
             @unknown default:
                 break
             }
+        }
+
+        // Streams can fail after becoming ready (e.g. segment requests refused mid-playback)
+        failedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object: playerItem, queue: .main
+        ) { [weak self] notification in
+            let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            self?.reportFailure(Self.failureDescription(playerItem, error: error))
         }
 
         // Observe playback rate changes (for video player controls)
@@ -165,6 +187,24 @@ class MediaPlayerService {
         player?.volume = state?.volume ?? 1.0
     }
 
+    /// Must be called on the main thread.
+    private func reportFailure(_ description: String) {
+        guard !didReportFailure, player != nil else { return }
+        didReportFailure = true
+        state?.handlePlaybackFailure(description)
+    }
+
+    private static func failureDescription(_ item: AVPlayerItem, error: Error?) -> String {
+        var text = YouTubeExtractor.describe(error ?? item.error)
+        // AVFoundation errors are vague; the error log has the HTTP status of failed requests.
+        if let event = item.errorLog()?.events.last {
+            text += " (status \(event.errorStatusCode)"
+            if let comment = event.errorComment { text += ": \(comment)" }
+            text += ")"
+        }
+        return text
+    }
+
     private func detectMediaType(asset: AVAsset) {
         Task {
             do {
@@ -213,6 +253,11 @@ class MediaPlayerService {
         playerItemObserver = nil
         rateObserver?.invalidate()
         rateObserver = nil
+        if let failedToEndObserver = failedToEndObserver {
+            NotificationCenter.default.removeObserver(failedToEndObserver)
+            self.failedToEndObserver = nil
+        }
+        didReportFailure = false
         if let timeObserver = timeObserver {
             player?.removeTimeObserver(timeObserver)
             self.timeObserver = nil

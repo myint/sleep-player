@@ -32,7 +32,8 @@ sleep-player/
 │   ├── Services/
 │   │   ├── MediaPlayerService.swift    # AVPlayer wrapper, audio/video detection
 │   │   ├── SleepTimerService.swift     # Timer countdown + volume fade logic
-│   │   └── MediaKeyHandler.swift       # MPRemoteCommandCenter integration
+│   │   ├── MediaKeyHandler.swift       # MPRemoteCommandCenter integration
+│   │   └── YouTubeExtractor.swift      # YouTube link → AVPlayer stream URL
 │   ├── Views/
 │   │   ├── ContentView.swift           # Main container, conditional video display
 │   │   ├── VideoPlayerView.swift       # SwiftUI VideoPlayer wrapper
@@ -41,6 +42,7 @@ sleep-player/
 │   ├── Assets.xcassets/            # App icon (currently default)
 │   ├── Info.plist                  # App metadata
 │   └── SleepPlayer.entitlements    # Sandboxing permissions
+├── Tools/youtube/                  # YouTube diagnostics (not part of the app build)
 ├── Makefile                        # Build automation (build, dmg, install)
 ├── README.md                       # User-facing documentation
 ├── CLAUDE.md                       # This file (AI context)
@@ -128,6 +130,30 @@ sleep-player/
 - Updates Now Playing Info on main thread for thread safety
 - Called from `MediaPlayerState.play()`, `pause()`, and `loadMedia()` to aggressively claim control
 
+### YouTubeExtractor (SleepPlayer/Services/YouTubeExtractor.swift)
+
+Plays YouTube links (File > Open YouTube URL..., ⇧⌘O) with no external dependencies.
+
+- Calls YouTube's private InnerTube endpoint (`/youtubei/v1/player`) posing as official app clients
+- Only uses clients that return un-ciphered URLs, so no JavaScript signature deciphering
+- Uses the `ANDROID` client; plays the progressive muxed MP4 (itag 18, **360p**). As of 2026-11-28 every
+  other client/format (IOS, ANDROID_VR, all adaptive formats incl. audio-only) is refused with HTTP 403
+  after the first ~1 KB without a PO token, and no client returns HLS
+- `resolveCandidates` returns all candidate streams; if one fails to play, `MediaPlayerState` falls back to
+  the next at the same position. If all fail, the alert lists each failure and client error
+- Stream URLs expire (~6h). `MediaPlayerState.play()` re-resolves expired streams and resumes at the
+  same position; a failure on an expired stream also re-resolves (once)
+- `loadGeneration` in `MediaPlayerState` discards results from stale resolutions
+- `knownMediaType` is passed to `MediaPlayerService` because HLS assets don't expose tracks via `AVAsset`
+- Requires the `com.apple.security.network.client` entitlement
+
+**When YouTube playback breaks** (expected periodically — this is not a stable API): run the tools in
+`Tools/youtube/` (see its README) to find a working client/format, then update the `clients` array
+(client names, versions, User-Agents). Compare against yt-dlp's client definitions in
+`yt_dlp/extractor/youtube/_base.py`. A 206 for the first 1 KB is not proof a stream works; use `avtest`.
+If every un-ciphered client is gone, this approach needs signature deciphering (running YouTube's
+player JS) or PO tokens, which is a much bigger change.
+
 ### UI Components
 
 **ContentView**:
@@ -156,7 +182,7 @@ sleep-player/
 ## Known Issues & Limitations
 
 ### Current Limitations
-1. **No playlist support** - Only single file playback
+1. **No playlist support** - Only single file playback (YouTube playlist links are not supported)
 2. **No persistence** - Settings/state not saved between launches
 3. **No custom timer duration** - Only preset buttons available
 4. **macOS 12.0+ only** - Originally targeted 12.0 for SwiftUI features

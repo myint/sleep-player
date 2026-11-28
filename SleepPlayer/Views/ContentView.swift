@@ -20,6 +20,17 @@ struct ContentView: View {
                 VideoPlayerView()
                     .frame(height: 300)
                     .cornerRadius(8)
+            } else if mediaPlayerState.isResolvingStream {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Loading from YouTube…")
+                        .font(.headline)
+                        .foregroundColor(.secondary)
+                }
+                .frame(height: 200)
+                .frame(maxWidth: .infinity)
+                .background(Color.secondary.opacity(0.1))
+                .cornerRadius(8)
             } else if mediaPlayerState.currentFileURL != nil {
                 // Audio placeholder
                 VStack {
