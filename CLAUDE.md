@@ -301,7 +301,7 @@ make install
 - **Output path**: `build/DerivedData/Build/Products/Release/SleepPlayer.app`
 - **DMG output**: `SleepPlayer.dmg` (in project root)
 - **Default configuration**: Release
-- **Default version**: 1.4.0
+- **Default version**: 1.6.0
 
 **DMG Creation**:
 - The `make dmg` target creates a compressed disk image (UDZO format)
@@ -472,8 +472,8 @@ if condition {
 
 ---
 
-**Last Updated**: 2026-01-09
-**Project Version**: 1.4.0
+**Last Updated**: 2026-12-06
+**Project Version**: 1.6.0
 **Build Status**: ✅ Builds successfully with Xcode 13.4+
 
 ## Version Management
@@ -481,11 +481,22 @@ if condition {
 **IMPORTANT**: When bumping versions, update ALL of the following locations:
 1. `SleepPlayer/Info.plist` - `CFBundleShortVersionString` and `CFBundleVersion`
 2. `Makefile` - `VERSION ?= x.x.x` (line 19)
-3. `CLAUDE.md` - "Default version" in Makefile Configuration section (line 249)
-4. `CLAUDE.md` - "Project Version" in header section (line 421)
+3. `CLAUDE.md` - "Default version" in Makefile Configuration section
+4. `CLAUDE.md` - "Project Version" near the end of the file
 5. `CLAUDE.md` - Add new entry in Recent Updates section
 
 ## Recent Updates
+
+### 2026-12-06 - Version 1.6.0
+- Play YouTube playlists and channels (File > Open YouTube URL...); videos play in sequence
+- Sleep timer and fade carry across videos; only the last video fades out early
+- Previous/Next buttons, ⌘←/⌘→, and media-key next/previous track
+- Retry YouTube requests on transient network errors (e.g. resuming after the Mac wakes)
+
+### 2026-11-28 - Version 1.5.0
+- Play YouTube links (File > Open YouTube URL..., ⇧⌘O) with a built-in extractor, no external dependencies
+- Fall back to other candidate streams; re-resolve expired stream URLs on resume
+- Detailed error messages; diagnostic tools in `Tools/youtube/`
 
 ### 2026-01-09 - Version 1.4.0
 - Simplified volume management: always reset to 100%
