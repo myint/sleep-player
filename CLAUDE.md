@@ -143,6 +143,8 @@ Plays YouTube links (File > Open YouTube URL..., ⇧⌘O) with no external depen
   the next at the same position. If all fail, the alert lists each failure and client error
 - Stream URLs expire (~6h). `MediaPlayerState.play()` re-resolves expired streams and resumes at the
   same position; a failure on an expired stream also re-resolves (once)
+- InnerTube requests are retried (after 1s, 2s, 4s) on transient network errors: the re-resolve on unpause
+  after a long pause often hits a just-woken Mac or a dead idle connection (-1005) on the first try
 - `loadGeneration` in `MediaPlayerState` discards results from stale resolutions
 - `knownMediaType` is passed to `MediaPlayerService` because HLS assets don't expose tracks via `AVAsset`
 - Requires the `com.apple.security.network.client` entitlement

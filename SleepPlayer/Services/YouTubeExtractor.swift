@@ -176,7 +176,36 @@ enum YouTubeExtractor {
         return Resolution(candidates: candidates, clientNotes: notes)
     }
 
+    /// Waits before retrying a player request that failed with a transient network error.
+    /// The first request after a long pause often fails (e.g. re-resolving an expired stream in
+    /// the morning): the Mac just woke and isn't back online yet, or URLSession reused a
+    /// connection that died while idle (-1005). A retry moments later succeeds.
+    private static let retryDelays: [UInt64] = [1, 2, 4]
+
+    private static func isTransient(_ error: URLError) -> Bool {
+        switch error.code {
+        case .networkConnectionLost, .notConnectedToInternet, .timedOut, .cannotFindHost,
+             .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .secureConnectionFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func fetchPlayerResponse(videoID: String, client: Client) async throws -> [String: Any] {
+        var attempt = 0
+        while true {
+            do {
+                return try await fetchPlayerResponseOnce(videoID: videoID, client: client)
+            } catch let error as URLError where isTransient(error) && attempt < retryDelays.count {
+                print("[YouTube] \(client.label ?? client.name) request failed (\(error.code.rawValue)), retrying")
+                try await Task.sleep(nanoseconds: retryDelays[attempt] * 1_000_000_000)
+                attempt += 1
+            }
+        }
+    }
+
+    private static func fetchPlayerResponseOnce(videoID: String, client: Client) async throws -> [String: Any] {
         var clientContext: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
