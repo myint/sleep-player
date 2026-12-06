@@ -33,7 +33,8 @@ sleep-player/
 │   │   ├── MediaPlayerService.swift    # AVPlayer wrapper, audio/video detection
 │   │   ├── SleepTimerService.swift     # Timer countdown + volume fade logic
 │   │   ├── MediaKeyHandler.swift       # MPRemoteCommandCenter integration
-│   │   └── YouTubeExtractor.swift      # YouTube link → AVPlayer stream URL
+│   │   ├── YouTubeExtractor.swift      # YouTube link → AVPlayer stream URL
+│   │   └── YouTubePlaylist.swift       # YouTube playlist/channel → list of videos
 │   ├── Views/
 │   │   ├── ContentView.swift           # Main container, conditional video display
 │   │   ├── VideoPlayerView.swift       # SwiftUI VideoPlayer wrapper
@@ -149,8 +150,34 @@ Plays YouTube links (File > Open YouTube URL..., ⇧⌘O) with no external depen
 - `knownMediaType` is passed to `MediaPlayerService` because HLS assets don't expose tracks via `AVAsset`
 - Requires the `com.apple.security.network.client` entitlement
 
+### YouTube playlists and channels (SleepPlayer/Services/YouTubePlaylist.swift)
+
+`YouTubeExtractor.link(from:)` classifies links as `.video`, `.playlist(id, startVideoID)`, or `.channel(url)`.
+
+- Lists videos with InnerTube's `browse` endpoint as the `WEB` client (100 per page, continuation tokens)
+- Channels: `navigation/resolve_url` turns @handle, /channel/, /c/, /user/ URLs into a channel ID; then the
+  channel's auto-generated Videos-tab playlist `UULF` + ID without `UC` is browsed (newest first, no Shorts
+  or live streams; `UU` would include them)
+- Parsing finds the array with the most video items (`lockupViewModel` as of 2026-12, formerly
+  `playlistVideoRenderer`) rather than exact paths; the continuation token is taken from that same array
+  (other tokens in the response load unrelated things such as suggested playlists)
+- `watch?v=X&list=L` starts at X (paging up to 10 pages to find it). Mixes (`RD…`), `WL`, and `LL` can't be
+  browsed, so those links play just the video
+
+**Queue behavior** (`YouTubeQueue` in `MediaPlayerState`):
+- Every video except the last is loaded with `continuesAfterEnd`: no end-of-file fade, and
+  `actionAtItemEnd = .none` so the rate stays at 1 when it ends (verified). The state never sees a pause, so
+  the sleep timer keeps counting and a fade in progress carries into the next video (new players start at
+  `state.volume`). `AVPlayerItemDidPlayToEndTime` → `playbackDidReachEnd()` → `advanceQueue`
+- Automatic advances use `.continuePlayback` (no timer reset) and only play if `wantsPlayback` is still set
+  (cleared by `pause()`, including the sleep timer's pause, and `stop()`)
+- Manual Previous/Next (buttons, ⌘←/⌘→, media keys) count as user activity: timer resets, like play
+- The last video keeps the normal end-of-file fade and pause ("Stop before end")
+- Pages load on demand. Unplayable videos are skipped; after 3 failures in a row (counter resets when a
+  video plays to its end) playback stops with an error
+
 **When YouTube playback breaks** (expected periodically — this is not a stable API): run the tools in
-`Tools/youtube/` (see its README) to find a working client/format, then update the `clients` array
+`Tools/youtube/` (see its README; `playlist` checks listing) to find a working client/format, then update the `clients` array
 (client names, versions, User-Agents). Compare against yt-dlp's client definitions in
 `yt_dlp/extractor/youtube/_base.py`. A 206 for the first 1 KB is not proof a stream works; use `avtest`.
 If every un-ciphered client is gone, this approach needs signature deciphering (running YouTube's
@@ -184,7 +211,7 @@ player JS) or PO tokens, which is a much bigger change.
 ## Known Issues & Limitations
 
 ### Current Limitations
-1. **No playlist support** - Only single file playback (YouTube playlist links are not supported)
+1. **No local playlists** - Only YouTube playlists and channels play as a sequence; YouTube Mixes are not supported
 2. **No persistence** - Settings/state not saved between launches
 3. **No custom timer duration** - Only preset buttons available
 4. **macOS 12.0+ only** - Originally targeted 12.0 for SwiftUI features

@@ -11,6 +11,8 @@ swiftc -o build/yt/sweep Tools/youtube/sweep/main.swift && build/yt/sweep 'https
 swiftc -o build/yt/avtest Tools/youtube/avtest/main.swift && build/yt/avtest 'https://www.youtube.com/watch?v=...'
 # Run the app's own extractor and check each candidate it returns
 swiftc -o build/yt/probe SleepPlayer/Services/YouTubeExtractor.swift Tools/youtube/probe/main.swift && build/yt/probe 'https://www.youtube.com/watch?v=...'
+# List a playlist or channel the way the app does (second argument: max pages to fetch)
+swiftc -o build/yt/playlist SleepPlayer/Services/YouTubeExtractor.swift SleepPlayer/Services/YouTubePlaylist.swift Tools/youtube/playlist/main.swift && build/yt/playlist 'https://www.youtube.com/@...' 3
 ```
 
 Note: a stream answering the first 1 KB with HTTP 206 is not proof it works. YouTube serves

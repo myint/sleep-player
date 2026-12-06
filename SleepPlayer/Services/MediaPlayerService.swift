@@ -9,6 +9,9 @@ class MediaPlayerService {
     private var rateObserver: NSKeyValueObservation?
     private var timeObserver: Any?
     private var failedToEndObserver: NSObjectProtocol?
+    private var playedToEndObserver: NSObjectProtocol?
+    /// False when another video follows this one: play to the real end instead of fading out early.
+    private var endFadeEnabled = true
     /// Status and failed-to-end notifications can both fire for one failure; report it once.
     private var didReportFailure = false
     private var hasTriggeredEndFade = false
@@ -29,11 +32,16 @@ class MediaPlayerService {
     /// - Parameters:
     ///   - userAgent: HTTP User-Agent for remote streams (YouTube requires the one used to resolve the URL).
     ///   - knownMediaType: Skip track detection (HLS assets don't expose tracks via AVAsset).
-    func loadMedia(url: URL, userAgent: String? = nil, knownMediaType: MediaType? = nil) {
+    ///   - continuesAfterEnd: Another item follows this one (playlist). Skip the end-of-file fade, and
+    ///     keep the player "playing" at the end so the sleep timer and any fade in progress carry on
+    ///     into the next item. The state is told via `playbackDidReachEnd()`.
+    func loadMedia(url: URL, userAgent: String? = nil, knownMediaType: MediaType? = nil,
+                   continuesAfterEnd: Bool = false) {
         // Clean up existing player
         cleanup()
 
         hasTriggeredEndFade = false
+        endFadeEnabled = !continuesAfterEnd
 
         var options: [String: Any] = [:]
         if let userAgent = userAgent {
@@ -43,6 +51,8 @@ class MediaPlayerService {
         let playerItem = AVPlayerItem(asset: asset)
 
         player = AVPlayer(playerItem: playerItem)
+        // With .none the rate stays at 1 when the item ends, so the state never sees a pause
+        player?.actionAtItemEnd = continuesAfterEnd ? .none : .pause
 
         // Detect media type (audio vs video)
         if let knownMediaType = knownMediaType {
@@ -77,6 +87,13 @@ class MediaPlayerService {
         ) { [weak self] notification in
             let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             self?.reportFailure(Self.failureDescription(playerItem, error: error))
+        }
+
+        playedToEndObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: playerItem, queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.player != nil else { return }
+            self.state?.playbackDidReachEnd()
         }
 
         // Observe playback rate changes (for video player controls)
@@ -150,7 +167,7 @@ class MediaPlayerService {
             }
 
             // Check if we should start fade-out near end of file
-            if let sleepTimerState = state.sleepTimerState {
+            if self.endFadeEnabled, let sleepTimerState = state.sleepTimerState {
                 let duration = state.duration
                 let chopEndDuration = sleepTimerState.chopEndDuration
                 let fadeDuration = sleepTimerState.fadeDuration
@@ -256,6 +273,10 @@ class MediaPlayerService {
         if let failedToEndObserver = failedToEndObserver {
             NotificationCenter.default.removeObserver(failedToEndObserver)
             self.failedToEndObserver = nil
+        }
+        if let playedToEndObserver = playedToEndObserver {
+            NotificationCenter.default.removeObserver(playedToEndObserver)
+            self.playedToEndObserver = nil
         }
         didReportFailure = false
         if let timeObserver = timeObserver {

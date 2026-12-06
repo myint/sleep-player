@@ -102,6 +102,20 @@ struct SleepPlayerApp: App {
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [])
                 .disabled(mediaPlayerState.currentFileURL == nil)
+
+                Divider()
+
+                Button("Previous Video") {
+                    mediaPlayerState.playPrevious()
+                }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+                .disabled(!(mediaPlayerState.playlistStatus?.hasPrevious ?? false) || mediaPlayerState.isResolvingStream)
+
+                Button("Next Video") {
+                    mediaPlayerState.playNext()
+                }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+                .disabled(!(mediaPlayerState.playlistStatus?.hasNext ?? false) || mediaPlayerState.isResolvingStream)
             }
 
             CommandGroup(replacing: .help) {
@@ -118,7 +132,7 @@ struct SleepPlayerApp: App {
         // Defer presentation to avoid menu timing issues
         DispatchQueue.main.async {
             let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
-            field.placeholderString = "https://www.youtube.com/watch?v=..."
+            field.placeholderString = "https://www.youtube.com/watch?v=… or a playlist or channel link"
 
             // Prefill with a YouTube link from the clipboard, if there is one
             if let clipboard = NSPasteboard.general.string(forType: .string),
@@ -128,7 +142,7 @@ struct SleepPlayerApp: App {
 
             let alert = NSAlert()
             alert.messageText = "Open YouTube URL"
-            alert.informativeText = "Paste a link to a YouTube video."
+            alert.informativeText = "Paste a link to a YouTube video, playlist, or channel. Playlists and channels play one video after another."
             alert.accessoryView = field
             alert.addButton(withTitle: "Open")
             alert.addButton(withTitle: "Cancel")
@@ -139,7 +153,7 @@ struct SleepPlayerApp: App {
             if let url = YouTubeExtractor.youTubeURL(from: field.stringValue) {
                 self.mediaPlayerState.loadMedia(url: url)
             } else {
-                self.mediaPlayerState.errorMessage = "That doesn't look like a YouTube video link."
+                self.mediaPlayerState.errorMessage = "That doesn't look like a YouTube video, playlist, or channel link."
             }
         }
     }

@@ -18,6 +18,7 @@
 		A1000009 /* SleepTimerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000009 /* SleepTimerService.swift */; };
 		A1000010 /* MediaKeyHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000010 /* MediaKeyHandler.swift */; };
 		A1000012 /* YouTubeExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000014 /* YouTubeExtractor.swift */; };
+		A1000013 /* YouTubePlaylist.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000015 /* YouTubePlaylist.swift */; };
 		A1000011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000011 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -34,6 +35,7 @@
 		A2000009 /* SleepTimerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepTimerService.swift; sourceTree = "<group>"; };
 		A2000010 /* MediaKeyHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaKeyHandler.swift; sourceTree = "<group>"; };
 		A2000014 /* YouTubeExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeExtractor.swift; sourceTree = "<group>"; };
+		A2000015 /* YouTubePlaylist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubePlaylist.swift; sourceTree = "<group>"; };
 		A2000011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A2000013 /* SleepPlayer.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SleepPlayer.entitlements; sourceTree = "<group>"; };
@@ -104,6 +106,7 @@
 				A2000009 /* SleepTimerService.swift */,
 				A2000010 /* MediaKeyHandler.swift */,
 				A2000014 /* YouTubeExtractor.swift */,
+				A2000015 /* YouTubePlaylist.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -199,6 +202,7 @@
 				A1000009 /* SleepTimerService.swift in Sources */,
 				A1000010 /* MediaKeyHandler.swift in Sources */,
 				A1000012 /* YouTubeExtractor.swift in Sources */,
+				A1000013 /* YouTubePlaylist.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

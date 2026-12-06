@@ -56,6 +56,16 @@ struct ContentView: View {
                     .padding(.horizontal)
             }
 
+            // Playlist/channel position, e.g. "Lo-fi Beats · 3 of 57"
+            if let playlist = mediaPlayerState.playlistStatus {
+                Text("\(playlist.title) · \(playlist.position) of \(playlist.count)\(playlist.hasMore ? "+" : "")")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal)
+            }
+
             // Player Controls
             PlayerControlsView()
                 .padding(.horizontal)

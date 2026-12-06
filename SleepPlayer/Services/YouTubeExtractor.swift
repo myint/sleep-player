@@ -30,13 +30,24 @@ enum YouTubeExtractor {
 
     enum ExtractionError: LocalizedError {
         case unavailable(String)
+        /// YouTube refused to list a playlist or channel (e.g. "This playlist type is unviewable.").
+        case listUnavailable(String)
         case noPlayableStream
         case badResponse(Int)
+        /// A channel or playlist that doesn't exist or isn't public. The value is "channel" or "playlist".
+        case notFound(String)
+        case emptyPlaylist
 
         var errorDescription: String? {
             switch self {
             case .unavailable(let reason):
                 return "YouTube says this video is unavailable: \(reason)"
+            case .listUnavailable(let reason):
+                return "YouTube can't list this playlist or channel: \(reason)"
+            case .notFound(let kind):
+                return "Couldn't find that YouTube \(kind). It may be private or deleted."
+            case .emptyPlaylist:
+                return "This YouTube playlist or channel has no videos that can be played."
             case .noPlayableStream:
                 return "Couldn't find a playable stream for this YouTube video. YouTube may have changed its API, and SleepPlayer may need an update."
             case .badResponse(let status):
@@ -47,7 +58,7 @@ enum YouTubeExtractor {
 
     // MARK: - Client definitions (the part that may need updating)
 
-    private struct Client {
+    struct Client {
         /// For diagnostics only.
         var label: String? = nil
         let name: String
@@ -87,9 +98,52 @@ enum YouTubeExtractor {
         ),
     ]
 
-    private static let playerEndpoint = URL(string: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false")!
+    /// Used to list playlists and channels (the `browse` endpoint), not to get streams.
+    static let webClient = Client(
+        name: "WEB",
+        version: "2.20251120.01.00",
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        extra: [:]
+    )
 
     // MARK: - URL parsing
+
+    enum Link: Equatable {
+        case video(id: String)
+        /// `startVideoID` is set for watch links that are part of a playlist (watch?v=…&list=…).
+        case playlist(id: String, startVideoID: String?)
+        /// A channel URL (@handle, /channel/…, /c/…, /user/…), normalized to www.youtube.com.
+        case channel(URL)
+    }
+
+    /// Classifies a YouTube video, playlist, or channel URL. Returns nil for anything else.
+    static func link(from url: URL) -> Link? {
+        guard let host = url.host?.lowercased() else { return nil }
+        let path = url.pathComponents.filter { $0 != "/" }
+        let list = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "list" })?.value
+
+        if let id = videoID(from: url) {
+            if let list = list, isBrowsablePlaylistID(list) {
+                return .playlist(id: list, startVideoID: id)
+            }
+            return .video(id: id)
+        }
+
+        guard host == "youtube.com" || host.hasSuffix(".youtube.com"), let first = path.first else { return nil }
+        if first == "playlist", let list = list, isPlaylistID(list) {
+            return .playlist(id: list, startVideoID: nil)
+        }
+        var channelPath: String?
+        if first.hasPrefix("@"), first.count > 1 {
+            channelPath = first
+        } else if ["channel", "c", "user"].contains(first), path.count >= 2 {
+            channelPath = "\(first)/\(path[1])"
+        }
+        guard let channelPath = channelPath?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let channelURL = URL(string: "https://www.youtube.com/\(channelPath)") else { return nil }
+        return .channel(channelURL)
+    }
 
     /// Returns the 11-character video ID if `url` is a YouTube video link, otherwise nil.
     static func videoID(from url: URL) -> String? {
@@ -113,16 +167,30 @@ enum YouTubeExtractor {
         return id
     }
 
-    /// Parses user-typed text (which may lack a scheme) as a YouTube URL.
+    /// Parses user-typed text (which may lack a scheme) as a YouTube video, playlist, or channel URL.
     static func youTubeURL(from text: String) -> URL? {
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.contains("://") { trimmed = "https://" + trimmed }
-        guard let url = URL(string: trimmed), videoID(from: url) != nil else { return nil }
+        guard let url = URL(string: trimmed), link(from: url) != nil else { return nil }
         return url
     }
 
-    private static func isValidVideoID(_ id: String) -> Bool {
-        id.count == 11 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    static func isValidVideoID(_ id: String) -> Bool {
+        id.count == 11 && isIDCharacters(id)
+    }
+
+    private static func isPlaylistID(_ id: String) -> Bool {
+        id.count >= 2 && isIDCharacters(id)
+    }
+
+    /// Mixes (RD…) are generated per viewer and can't be listed; Watch Later and Liked videos need sign-in.
+    /// A watch link with one of those just plays the video.
+    private static func isBrowsablePlaylistID(_ id: String) -> Bool {
+        isPlaylistID(id) && !id.hasPrefix("RD") && id != "WL" && id != "LL"
+    }
+
+    private static func isIDCharacters(_ id: String) -> Bool {
+        id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
 
     // MARK: - Resolution
@@ -193,19 +261,29 @@ enum YouTubeExtractor {
     }
 
     private static func fetchPlayerResponse(videoID: String, client: Client) async throws -> [String: Any] {
+        try await postInnerTube("player", body: [
+            "videoId": videoID,
+            "contentCheckOk": true,
+            "racyCheckOk": true,
+        ], client: client)
+    }
+
+    /// POSTs to an InnerTube endpoint (e.g. "player", "browse") as `client`, retrying transient network errors.
+    /// Throws `ExtractionError.badResponse` for any HTTP status other than 200.
+    static func postInnerTube(_ endpoint: String, body: [String: Any], client: Client) async throws -> [String: Any] {
         var attempt = 0
         while true {
             do {
-                return try await fetchPlayerResponseOnce(videoID: videoID, client: client)
+                return try await postInnerTubeOnce(endpoint, body: body, client: client)
             } catch let error as URLError where isTransient(error) && attempt < retryDelays.count {
-                print("[YouTube] \(client.label ?? client.name) request failed (\(error.code.rawValue)), retrying")
+                print("[YouTube] \(client.label ?? client.name) \(endpoint) request failed (\(error.code.rawValue)), retrying")
                 try await Task.sleep(nanoseconds: retryDelays[attempt] * 1_000_000_000)
                 attempt += 1
             }
         }
     }
 
-    private static func fetchPlayerResponseOnce(videoID: String, client: Client) async throws -> [String: Any] {
+    private static func postInnerTubeOnce(_ endpoint: String, body: [String: Any], client: Client) async throws -> [String: Any] {
         var clientContext: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
@@ -213,14 +291,11 @@ enum YouTubeExtractor {
         ]
         clientContext.merge(client.extra) { _, new in new }
 
-        let body: [String: Any] = [
-            "videoId": videoID,
-            "contentCheckOk": true,
-            "racyCheckOk": true,
-            "context": ["client": clientContext],
-        ]
+        var body = body
+        body["context"] = ["client": clientContext]
 
-        var request = URLRequest(url: playerEndpoint, timeoutInterval: 20)
+        let url = URL(string: "https://www.youtube.com/youtubei/v1/\(endpoint)?prettyPrint=false")!
+        var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

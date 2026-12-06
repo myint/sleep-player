@@ -56,6 +56,32 @@ class MediaKeyHandler: ObservableObject {
                 return .success
             }
             self.commandTargets.append(toggleTarget)
+
+            // Next/previous track (playlists only; enabled by setTrackNavigation)
+            commandCenter.nextTrackCommand.isEnabled = false
+            let nextTarget = commandCenter.nextTrackCommand.addTarget { [weak self] _ in
+                guard let state = self?.mediaPlayerState else { return .commandFailed }
+                DispatchQueue.main.async { state.playNext() }
+                return .success
+            }
+            self.commandTargets.append(nextTarget)
+
+            commandCenter.previousTrackCommand.isEnabled = false
+            let previousTarget = commandCenter.previousTrackCommand.addTarget { [weak self] _ in
+                guard let state = self?.mediaPlayerState else { return .commandFailed }
+                DispatchQueue.main.async { state.playPrevious() }
+                return .success
+            }
+            self.commandTargets.append(previousTarget)
+        }
+    }
+
+    /// Enables the next/previous track commands (media keys, AirPods) while playing a playlist.
+    func setTrackNavigation(previous: Bool, next: Bool) {
+        DispatchQueue.main.async {
+            let commandCenter = MPRemoteCommandCenter.shared()
+            commandCenter.previousTrackCommand.isEnabled = previous
+            commandCenter.nextTrackCommand.isEnabled = next
         }
     }
 
@@ -88,6 +114,8 @@ class MediaKeyHandler: ObservableObject {
             commandCenter.playCommand.removeTarget(target)
             commandCenter.pauseCommand.removeTarget(target)
             commandCenter.togglePlayPauseCommand.removeTarget(target)
+            commandCenter.nextTrackCommand.removeTarget(target)
+            commandCenter.previousTrackCommand.removeTarget(target)
         }
 
         commandTargets.removeAll()

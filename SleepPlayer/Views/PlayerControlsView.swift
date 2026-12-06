@@ -30,6 +30,16 @@ struct PlayerControlsView: View {
 
             // Control buttons
             HStack(spacing: 20) {
+                if let playlist = mediaPlayerState.playlistStatus {
+                    Button(action: { mediaPlayerState.playPrevious() }) {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 22))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!playlist.hasPrevious || mediaPlayerState.isResolvingStream)
+                    .help("Previous Video")
+                }
+
                 // Play/Pause button
                 Button(action: {
                     if mediaPlayerState.currentFileURL == nil {
@@ -46,6 +56,16 @@ struct PlayerControlsView: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.space, modifiers: [])
+
+                if let playlist = mediaPlayerState.playlistStatus {
+                    Button(action: { mediaPlayerState.playNext() }) {
+                        Image(systemName: "forward.end.fill")
+                            .font(.system(size: 22))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!playlist.hasNext || mediaPlayerState.isResolvingStream)
+                    .help("Next Video")
+                }
 
                 Spacer()
 
