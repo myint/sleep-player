@@ -10,6 +10,15 @@ class MediaPlayerService {
     private var timeObserver: Any?
     private var failedToEndObserver: NSObjectProtocol?
     private var playedToEndObserver: NSObjectProtocol?
+    private var timeControlObserver: NSKeyValueObservation?
+    /// Reports a stall as a failure if the stream doesn't recover in time.
+    private var stallCheck: DispatchWorkItem?
+    /// The item played to its end: waiting there is expected (playlists), not a stall.
+    private var reachedEnd = false
+    /// A remote stream that stops delivering data for this long is treated as failed, so the
+    /// state can re-resolve it. Otherwise AVPlayer can wait indefinitely (e.g. a connection
+    /// that died while the Mac slept).
+    private static let stallTimeout: TimeInterval = 45
     /// False when another video follows this one: play to the real end instead of fading out early.
     private var endFadeEnabled = true
     /// Status and failed-to-end notifications can both fire for one failure; report it once.
@@ -93,7 +102,15 @@ class MediaPlayerService {
             forName: .AVPlayerItemDidPlayToEndTime, object: playerItem, queue: .main
         ) { [weak self] _ in
             guard let self = self, self.player != nil else { return }
+            self.reachedEnd = true
+            self.cancelStallCheck()
             self.state?.playbackDidReachEnd()
+        }
+
+        if !url.isFileURL {
+            timeControlObserver = player?.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+                DispatchQueue.main.async { self?.timeControlStatusChanged(player) }
+            }
         }
 
         // Observe playback rate changes (for video player controls)
@@ -204,6 +221,29 @@ class MediaPlayerService {
         player?.volume = state?.volume ?? 1.0
     }
 
+    /// Starts the stall timer while a remote stream is buffering, and cancels it otherwise.
+    private func timeControlStatusChanged(_ player: AVPlayer) {
+        guard player === self.player else { return }
+        cancelStallCheck()
+        guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate, !reachedEnd else { return }
+
+        let check = DispatchWorkItem { [weak self, weak player] in
+            guard let self = self, let player = player, player === self.player, !self.reachedEnd,
+                  player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+            // Stop it from resuming on its own while the state reloads the stream
+            player.pause()
+            self.reportFailure("Playback stalled: no data from the stream for \(Int(Self.stallTimeout)) seconds"
+                               + " (\(player.reasonForWaitingToPlay?.rawValue ?? "unknown reason"))")
+        }
+        stallCheck = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.stallTimeout, execute: check)
+    }
+
+    private func cancelStallCheck() {
+        stallCheck?.cancel()
+        stallCheck = nil
+    }
+
     /// Must be called on the main thread.
     private func reportFailure(_ description: String) {
         guard !didReportFailure, player != nil else { return }
@@ -259,6 +299,7 @@ class MediaPlayerService {
     func seek(to time: TimeInterval) {
         let cmTime = CMTime(seconds: time, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
         player?.seek(to: cmTime)
+        reachedEnd = false
     }
 
     func setVolume(_ volume: Float) {
@@ -270,6 +311,10 @@ class MediaPlayerService {
         playerItemObserver = nil
         rateObserver?.invalidate()
         rateObserver = nil
+        timeControlObserver?.invalidate()
+        timeControlObserver = nil
+        cancelStallCheck()
+        reachedEnd = false
         if let failedToEndObserver = failedToEndObserver {
             NotificationCenter.default.removeObserver(failedToEndObserver)
             self.failedToEndObserver = nil

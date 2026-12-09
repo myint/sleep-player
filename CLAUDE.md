@@ -141,14 +141,31 @@ Plays YouTube links (File > Open YouTube URL..., ⇧⌘O) with no external depen
   other client/format (IOS, ANDROID_VR, all adaptive formats incl. audio-only) is refused with HTTP 403
   after the first ~1 KB without a PO token, and no client returns HLS
 - `resolveCandidates` returns all candidate streams; if one fails to play, `MediaPlayerState` falls back to
-  the next at the same position. If all fail, the alert lists each failure and client error
+  the next at the same position
 - Stream URLs expire (~6h). `MediaPlayerState.play()` re-resolves expired streams and resumes at the
-  same position; a failure on an expired stream also re-resolves (once)
-- InnerTube requests are retried (after 1s, 2s, 4s) on transient network errors: the re-resolve on unpause
-  after a long pause often hits a just-woken Mac or a dead idle connection (-1005) on the first try
+  same position; a failure on an expired stream re-resolves immediately
+- InnerTube requests are retried (after 1s, 2s, 4s) on transient network errors and HTTP 429/5xx: the
+  re-resolve on unpause after a long pause often hits a just-woken Mac or a dead idle connection (-1005)
+- Logs go to the unified log (`YouTubeExtractor.log`): `log show --last 1d --info --predicate
+  'subsystem == "com.sleepplayer.SleepPlayer"'`. Ask the user for this when diagnosing a failure
 - `loadGeneration` in `MediaPlayerState` discards results from stale resolutions
 - `knownMediaType` is passed to `MediaPlayerService` because HLS assets don't expose tracks via `AVAsset`
 - Requires the `com.apple.security.network.client` entitlement
+
+**Recovering from failures** (`MediaPlayerState`, "Recovering from YouTube failures"):
+- Most failures are transient (network blip, Mac just woke, CDN hiccup; AVFoundation reports these as
+  vague `NSOSStatusErrorDomain`/`CoreMediaErrorDomain` errors) and play fine moments later. So when every
+  candidate of a video fails, or resolution fails, the video is re-resolved and resumed at the same position
+  after 2, 5, 15, 30, 60 s (`retryDelays`) before it is skipped (playlists) or an error is shown. Before
+  this, one blip skipped three videos in seconds and stopped the playlist
+- Not retried: `ExtractionError.unavailable` (private/removed video). A stream that played ≥30 s before
+  failing gets a fresh set of retries
+- `NWPathMonitor`: when the network comes back, a pending retry runs immediately. When we give up while
+  offline, nothing is skipped; playback stops instead
+- Stall watchdog (`MediaPlayerService`): a remote stream stuck buffering for 45 s is reported as a failure
+  (AVPlayer otherwise waits indefinitely). Not after the item reached its end (playlists wait there)
+- After giving up, Play (or a media key) retries what failed (`retryOnPlay`); Play during a retry wait
+  retries immediately. `recoveryStatus` shows "Connection problem. Retrying…" in the UI
 
 ### YouTube playlists and channels (SleepPlayer/Services/YouTubePlaylist.swift)
 
@@ -173,8 +190,9 @@ Plays YouTube links (File > Open YouTube URL..., ⇧⌘O) with no external depen
   (cleared by `pause()`, including the sleep timer's pause, and `stop()`)
 - Manual Previous/Next (buttons, ⌘←/⌘→, media keys) count as user activity: timer resets, like play
 - The last video keeps the normal end-of-file fade and pause ("Stop before end")
-- Pages load on demand. Unplayable videos are skipped; after 3 failures in a row (counter resets when a
-  video plays to its end) playback stops with an error
+- Pages load on demand (failed page loads are retried like videos). Unplayable videos are skipped after
+  their retries; after 3 skips in a row (counter resets when a video plays to its end) playback stops with
+  an error
 
 **When YouTube playback breaks** (expected periodically — this is not a stable API): run the tools in
 `Tools/youtube/` (see its README; `playlist` checks listing) to find a working client/format, then update the `clients` array

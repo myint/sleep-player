@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Resolves a YouTube link into a stream URL that AVPlayer can play directly.
 ///
@@ -12,6 +13,11 @@ import Foundation
 /// We deliberately only use clients that return plain, un-ciphered stream URLs,
 /// so no JavaScript signature deciphering is needed.
 enum YouTubeExtractor {
+
+    /// YouTube resolution, playback failures, and retries. View in Console.app (filter on
+    /// subsystem com.sleepplayer.SleepPlayer) or with:
+    /// `log show --last 1d --info --predicate 'subsystem == "com.sleepplayer.SleepPlayer"'`
+    static let log = Logger(subsystem: "com.sleepplayer.SleepPlayer", category: "YouTube")
 
     // MARK: - Public types
 
@@ -244,16 +250,23 @@ enum YouTubeExtractor {
         return Resolution(candidates: candidates, clientNotes: notes)
     }
 
-    /// Waits before retrying a player request that failed with a transient network error.
+    /// Waits before retrying an InnerTube request that failed with a transient error.
     /// The first request after a long pause often fails (e.g. re-resolving an expired stream in
     /// the morning): the Mac just woke and isn't back online yet, or URLSession reused a
     /// connection that died while idle (-1005). A retry moments later succeeds.
     private static let retryDelays: [UInt64] = [1, 2, 4]
 
-    private static func isTransient(_ error: URLError) -> Bool {
+    private static func isTransient(_ error: Error) -> Bool {
+        if case ExtractionError.badResponse(let status) = error {
+            // Rate limited, or a server-side hiccup
+            return status == 429 || (500...599).contains(status)
+        }
+        guard let error = error as? URLError else { return false }
         switch error.code {
         case .networkConnectionLost, .notConnectedToInternet, .timedOut, .cannotFindHost,
-             .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .secureConnectionFailed:
+             .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .secureConnectionFailed,
+             .badServerResponse, .cannotParseResponse, .resourceUnavailable, .internationalRoamingOff,
+             .callIsActive:
             return true
         default:
             return false
@@ -275,8 +288,8 @@ enum YouTubeExtractor {
         while true {
             do {
                 return try await postInnerTubeOnce(endpoint, body: body, client: client)
-            } catch let error as URLError where isTransient(error) && attempt < retryDelays.count {
-                print("[YouTube] \(client.label ?? client.name) \(endpoint) request failed (\(error.code.rawValue)), retrying")
+            } catch where isTransient(error) && attempt < retryDelays.count {
+                log.info("\(client.label ?? client.name, privacy: .public) \(endpoint, privacy: .public) request failed (\(describe(error), privacy: .public)), retrying")
                 try await Task.sleep(nanoseconds: retryDelays[attempt] * 1_000_000_000)
                 attempt += 1
             }

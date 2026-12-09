@@ -66,6 +66,13 @@ struct ContentView: View {
                     .padding(.horizontal)
             }
 
+            // e.g. "Connection problem. Retrying…"
+            if let status = mediaPlayerState.recoveryStatus {
+                Label(status, systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                    .font(.subheadline)
+                    .foregroundColor(.orange)
+            }
+
             // Player Controls
             PlayerControlsView()
                 .padding(.horizontal)
